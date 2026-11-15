@@ -1,7 +1,7 @@
 name: graded-stories
 on:
   schedule:
-    - cron: "17 */2 * * *"   # every 2 hours
+    - cron: "41 * * * *"   # every hour at :41 (GitHub cron is best-effort; off the busy :00 minute)
   workflow_dispatch: {}
 concurrency:
   group: pipeline
@@ -9,23 +9,33 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 55
     steps:
-      - name: tools
-        run: |
-          sudo apt-get -qq update && sudo apt-get -qq install -y fuse3 fonts-noto-color-emoji >/dev/null
-          curl -s https://rclone.org/install.sh | sudo bash >/dev/null
-          pip -q install pillow numpy soundfile kaggle
-          mkdir -p ~/fonts && cd ~/fonts && for w in Bold SemiBold Regular Medium ExtraBold Black; do curl -sLO "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-$w.ttf"; done
-          cp /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ~/fonts/ || true
       - name: mount Drive (key only from the encrypted secret)
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
+          sudo apt-get -qq install -y fuse3 >/dev/null 2>&1 || true
+          curl -s https://rclone.org/install.sh | sudo bash >/dev/null
+          pip -q install kaggle
           mkdir -p ~/.config/rclone ~/gd && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf && chmod 600 ~/.config/rclone/rclone.conf
           rclone mount gdrive: ~/gd --vfs-cache-mode writes --vfs-write-back 2s --daemon
-          sleep 8 && ls ~/gd/"Graded Stories"/pipeline | head -3
+          sleep 8 && ls ~/gd/"Graded Stories"/pipeline >/dev/null
+      - name: quick check (skip if Kaggle is still drawing and nothing is waiting)
+        id: gate
+        env:
+          GS_DRIVE: /home/runner/gd/Graded Stories
+        run: |
+          r=$(python "$GS_DRIVE/pipeline/quick_check.py" | tail -1); echo "decision: $r"; echo "go=$r" >> "$GITHUB_OUTPUT"
+      - name: tools
+        if: steps.gate.outputs.go == 'full'
+        run: |
+          sudo apt-get -qq install -y fonts-noto-color-emoji >/dev/null
+          pip -q install pillow numpy soundfile
+          mkdir -p ~/fonts && cd ~/fonts && for w in Bold SemiBold Regular Medium ExtraBold Black; do curl -sLO "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-$w.ttf"; done
+          cp /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ~/fonts/ || true
       - name: run pipeline (Kaggle check / pull / send, thumbnails, review pages)
+        if: steps.gate.outputs.go == 'full'
         env:
           GS_DRIVE: /home/runner/gd/Graded Stories
           GS_ROOT: /home/runner/gs
@@ -34,9 +44,9 @@ jobs:
         run: |
           sudo mkdir -p /content && sudo chown runner /content
           mkdir -p ~/gs/pipeline && cp "$GS_DRIVE"/pipeline/*.py ~/gs/pipeline/
-          cd ~/gs/pipeline && python run_batch.py 2>&1 | grep -v -i "token\|password" | tail -60
+          cd ~/gs/pipeline && python run_batch.py 2>&1 | grep -v -i "token\|password" | grep -v "it/s\]" | tail -150
       - name: flush uploads and unmount
         if: always()
         run: |
-          sleep 30; fusermount -u ~/gd || fusermount -uz ~/gd || true
+          sleep 20; fusermount -u ~/gd || fusermount -uz ~/gd || true
           rm -f ~/.config/rclone/rclone.conf ~/.kaggle/kaggle.json
