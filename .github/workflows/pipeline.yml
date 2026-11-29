@@ -1,7 +1,7 @@
 name: graded-stories
 on:
   schedule:
-    - cron: "41 * * * *"   # every hour at :41 (GitHub cron is best-effort; off the busy :00 minute)
+    - cron: "41 */12 * * *"   # backup only; the Apps Script kick starts runs when there is work
   workflow_dispatch: {}
 concurrency:
   group: pipeline
