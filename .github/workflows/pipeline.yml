@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo mkdir -p /content && sudo chown runner /content
           mkdir -p ~/gs/pipeline && cp "$GS_DRIVE"/pipeline/*.py ~/gs/pipeline/
-          cd ~/gs/pipeline && python run_batch.py 2>&1 | grep -v -i "token\|password" | grep -v "it/s\]" | tail -150
+          cd ~/gs/pipeline && python -u run_batch.py 2>&1 | grep --line-buffered -v -i "token\|password" | grep --line-buffered -v "it/s\]"
       - name: flush uploads and unmount
         if: always()
         run: |
