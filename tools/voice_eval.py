@@ -13,11 +13,14 @@ sq = torchaudio.pipelines.SQUIM_OBJECTIVE.get_model()
 rows = []
 for f in sorted(glob.glob(f"{D}/*.mp3")):
     v = os.path.basename(f)[:-4]
-    segs, _ = wm.transcribe(f, beam_size=5, temperature=0)
+    import subprocess, numpy as np
+    pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                         capture_output=True).stdout
+    audio = np.frombuffer(pcm, dtype=np.float32)
+    segs, _ = wm.transcribe(audio, beam_size=5, temperature=0)
     hyp = " ".join(s.text for s in segs)
     w = jiwer.wer(norm(ref), norm(hyp))
-    wav, sr = torchaudio.load(f)
-    wav = torchaudio.functional.resample(wav.mean(0, keepdim=True), sr, 16000)
+    wav = torch.from_numpy(audio.copy()).unsqueeze(0)
     with torch.no_grad():
         stoi, pesq, sisdr = sq(wav[:, :16000 * 20])
     rows.append({"voice": v, "wer_pct": round(w * 100, 1), "stoi": round(stoi.item(), 3), "pesq": round(pesq.item(), 2),
