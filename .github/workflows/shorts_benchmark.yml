@@ -1,0 +1,27 @@
+name: shorts benchmark (manual, one-off)
+on:
+  workflow_dispatch:
+    inputs:
+      n_videos:
+        default: "40"
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools (all open source)
+        run: |
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg tesseract-ocr >/dev/null
+          pip -q install -U yt-dlp scenedetect opencv-python-headless faster-whisper pytesseract pillow
+      - name: measure
+        env:
+          N_VIDEOS: ${{ github.event.inputs.n_videos }}
+        run: python -u tools/shorts_benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shorts-benchmark
+          path: |
+            bench/shorts.csv
+            bench/summary.json
