@@ -1,0 +1,43 @@
+name: voice clone 4 (manual, one-off, teachers who agreed)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  clone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: install
+        run: |
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg sox >/dev/null
+          curl -s https://rclone.org/install.sh | sudo bash >/dev/null
+          pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip -q install qwen-tts soundfile librosa faster-whisper jiwer
+      - name: get the recordings from Drive (never committed)
+        env: {RCLONE_CONF: "${{ secrets.RCLONE_CONF }}"}
+        run: |
+          mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf && chmod 600 ~/.config/rclone/rclone.conf
+          rclone copy "gdrive:Graded Stories/pipeline/voice_refs" vc_refs
+          ls -la vc_refs
+      - run: python -u tools/voice_clone4.py --scan
+      - name: clone with Qwen3-TTS
+        continue-on-error: true
+        run: python -u tools/voice_clone4.py --qwen
+      - name: clone with Chatterbox (own venv)
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/cb && /tmp/cb/bin/pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          /tmp/cb/bin/pip -q install chatterbox-tts soundfile numpy
+          /tmp/cb/bin/python -u tools/voice_clone4.py --cbx
+      - name: score
+        if: always()
+        continue-on-error: true
+        run: python -u tools/voice_clone4.py --score
+      - name: results to Drive, wipe local copies
+        if: always()
+        run: |
+          rclone copy vc_out "gdrive:Graded Stories/pipeline/voice_clone_samples"
+          rm -rf vc_refs vc_out ~/.config/rclone/rclone.conf
