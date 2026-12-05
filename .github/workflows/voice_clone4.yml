@@ -16,9 +16,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
+      - name: free disk (Chatterbox needs its own torch)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost && df -h / | tail -1
       - name: install
         run: |
-          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg sox >/dev/null
           curl -s https://rclone.org/install.sh | sudo bash >/dev/null
           pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip -q install qwen-tts soundfile librosa faster-whisper jiwer demucs
@@ -35,8 +37,8 @@ jobs:
       - name: clone with Chatterbox (own venv)
         continue-on-error: true
         run: |
-          python -m venv /tmp/cb && /tmp/cb/bin/pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          /tmp/cb/bin/pip -q install chatterbox-tts soundfile numpy
+          python -m venv /tmp/cb && /tmp/cb/bin/pip -q --no-cache-dir install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          /tmp/cb/bin/pip -q --no-cache-dir install chatterbox-tts soundfile numpy
           /tmp/cb/bin/python -u tools/voice_clone4.py --cbx
       - name: score
         if: always()
