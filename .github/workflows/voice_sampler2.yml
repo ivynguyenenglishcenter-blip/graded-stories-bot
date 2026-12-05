@@ -1,0 +1,21 @@
+name: voice sampler 2 (manual, one-off)
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg espeak-ng >/dev/null
+          pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip -q install kokoro-onnx==0.6.1 soundfile librosa faster-whisper jiwer qwen-tts orpheus-cpp
+          pip -q install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+      - run: python -u tools/voice_sampler2.py
+      - run: |
+          git config user.name "graded-stories-bot"; git config user.email "bot@users.noreply.github.com"
+          git add tools/voice_samples2/*.mp3 tools/voice_samples2/scores.csv || true
+          git commit -m "voice sampler 2 results" || true
+          git push || true
