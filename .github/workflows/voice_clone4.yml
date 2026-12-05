@@ -5,22 +5,28 @@ permissions:
 jobs:
   clone:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        teacher: [mai_anh, lam, liam, toan, william, alan, lucas, lily, katy, kun, lucy]
+    env: {TEACHER: "${{ matrix.teacher }}"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
       - name: install
         run: |
-          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg sox >/dev/null
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
           curl -s https://rclone.org/install.sh | sudo bash >/dev/null
           pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          pip -q install qwen-tts soundfile librosa faster-whisper jiwer
-      - name: get the recordings from Drive (never committed)
+          pip -q install qwen-tts soundfile librosa faster-whisper jiwer demucs
+      - name: get this teacher's recording from Drive (never committed)
         env: {RCLONE_CONF: "${{ secrets.RCLONE_CONF }}"}
         run: |
           mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf && chmod 600 ~/.config/rclone/rclone.conf
-          rclone copy "gdrive:Graded Stories/pipeline/voice_refs" vc_refs
+          rclone copy "gdrive:Graded Stories/pipeline/voice_refs" vc_refs --include "$TEACHER.m4a"
           ls -la vc_refs
       - run: python -u tools/voice_clone4.py --scan
       - name: clone with Qwen3-TTS

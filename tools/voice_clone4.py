@@ -21,8 +21,10 @@ def scan():
     from faster_whisper import WhisperModel
     wm = WhisperModel("small", device="cpu", compute_type="int8")
     info_all = {}
-    for src in sorted(glob.glob(f"{REF}/*.*")):
+    only = os.environ.get("TEACHER")
+    for src in sorted(glob.glob(f"{REF}/*.m4a")):
         name = os.path.splitext(os.path.basename(src))[0]
+        if only and name != only: continue
         wav = f"{REF}/{name}_16k.wav"
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-ac", "1", "-ar", "16000", wav], check=True)
         y, sr = sf.read(wav); y = y.astype(np.float32); dur = len(y) / sr
@@ -47,7 +49,17 @@ def scan():
             lp, a, b, t = cand[0]
             a, b = max(0, a - 0.15), min(dur, b + 0.25)
             hi = f"{REF}/{name}_hi.wav"
+            # 2026-12-05: several recordings have music under the voice -> Demucs (MIT) keeps only the vocals
+            raw = f"{REF}/{name}_raw.wav"
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-ss", f"{a:.2f}", "-to", f"{b:.2f}",
+                            "-ar", "44100", raw], check=True)
+            voc = raw
+            try:
+                subprocess.run([sys.executable, "-m", "demucs", "--two-stems=vocals", "-n", "htdemucs", "-o", f"{REF}/sep", raw], check=True)
+                voc = f"{REF}/sep/htdemucs/{name}_raw/vocals.wav"
+            except Exception:
+                traceback.print_exc()
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", voc,
                             "-ac", "1", "-ar", "24000", "-af", "highpass=f=70,loudnorm=I=-20:TP=-2", hi], check=True)
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", hi, "-b:a", "96k", f"{OUT}/ref_{name}.mp3"])
             best = {"start": round(a, 2), "end": round(b, 2), "logprob": round(lp, 3), "text": t}
@@ -58,11 +70,12 @@ def scan():
                           "languages_by_window": langs, "ref": best,
                           "transcript_head": " ".join(s.text.strip() for s in segs[:25])[:900]}
         print(name, "scanned:", round(dur / 60, 1), "min", flush=True)
-    json.dump(info_all, open(f"{OUT}/scan.json", "w"), indent=1, ensure_ascii=False)
+    json.dump(info_all, open(f"{OUT}/scan_{only or 'all'}.json", "w"), indent=1, ensure_ascii=False)
 
 
 def refs():
-    info = json.load(open(f"{OUT}/scan.json"))
+    info = {}
+    for f in glob.glob(f"{OUT}/scan_*.json"): info.update(json.load(open(f)))
     return [(n, f"{REF}/{n}_hi.wav", v["ref"]["text"]) for n, v in info.items() if v.get("ref")]
 
 
@@ -85,7 +98,7 @@ def cbx():
     from chatterbox.tts import ChatterboxTTS
     m = ChatterboxTTS.from_pretrained(device="cpu")
     for name, ref, _ in refs():
-        for tag, ex, cfg in (("cbx", 0.5, 0.5), ("cbx_expr", 0.7, 0.35)):
+        for tag, ex, cfg in (("cbx_expr", 0.7, 0.35),):
             try:
                 t = time.time()
                 wav = m.generate(TEXT, audio_prompt_path=ref, exaggeration=ex, cfg_weight=cfg)
@@ -113,7 +126,7 @@ def score():
         except Exception:
             traceback.print_exc()
         rows.append(r); os.remove(p)
-    with open(f"{OUT}/scores.csv", "w", newline="") as f:
+    with open(f"{OUT}/scores_{os.environ.get('TEACHER', 'all')}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["file", "utmos", "wer", "english_prob", "audio_s"]); w.writeheader()
         for r in rows: w.writerow({k: r.get(k, "") for k in w.fieldnames})
     print("scored", len(rows), "files", flush=True)
