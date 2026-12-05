@@ -1,0 +1,39 @@
+name: voice sampler 3 (manual, one-off)
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: install
+        run: |
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg espeak-ng >/dev/null
+          pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip -q install qwen-tts soundfile librosa faster-whisper jiwer kokoro-onnx==0.6.1
+      - name: design 10 voices (Qwen3-TTS VoiceDesign)
+        continue-on-error: true
+        env: {LIMIT_MIN: "110"}
+        run: python -u tools/voice_sampler3.py --design
+      - name: expressive re-read (Chatterbox, own venv)
+        continue-on-error: true
+        env: {LIMIT_MIN: "60"}
+        run: |
+          python -m venv /tmp/cb && /tmp/cb/bin/pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          /tmp/cb/bin/pip -q install chatterbox-tts soundfile numpy
+          /tmp/cb/bin/python -u tools/voice_sampler3.py --chatterbox
+      - name: score
+        if: always()
+        continue-on-error: true
+        run: python -u tools/voice_sampler3.py --score
+      - name: commit results
+        if: always()
+        run: |
+          git config user.name "graded-stories-bot"; git config user.email "bot@users.noreply.github.com"
+          git add tools/voice_samples3/*.mp3 tools/voice_samples3/scores.csv tools/voice_samples3/voices.json tools/voice_samples3/made.jsonl || true
+          git commit -m "voice sampler 3 results" || true
+          git push || true
