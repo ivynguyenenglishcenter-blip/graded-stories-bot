@@ -26,7 +26,8 @@ jobs:
         env:
           GS_DRIVE: /home/runner/gd/Graded Stories
         run: |
-          r=$(python "$GS_DRIVE/pipeline/quick_check.py" | tail -1); echo "decision: $r"; echo "go=$r" >> "$GITHUB_OUTPUT"
+          out=$(python "$GS_DRIVE/pipeline/quick_check.py"); echo "$out" | grep "^status" || true
+          r=$(echo "$out" | tail -1); echo "decision: $r"; echo "go=$r" >> "$GITHUB_OUTPUT"
       - name: tools
         if: steps.gate.outputs.go == 'full'
         run: |
