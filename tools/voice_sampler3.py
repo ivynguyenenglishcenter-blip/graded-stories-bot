@@ -4,7 +4,7 @@ Step 2 (--chatterbox, separate venv): Chatterbox (MIT) re-reads the same text us
 voice reference, with its "exaggeration" knob turned up for a more expressive storytelling tone.
 Step 3 (--score): UTMOS22 naturalness (1-5) + Whisper word error rate. No keys needed.
 Writes tools/voice_samples3/*.mp3 + scores.csv (committed back by the workflow)."""
-import os, sys, time, csv, subprocess, traceback, json
+import os, sys, time, csv, subprocess, traceback, json, glob
 import numpy as np, soundfile as sf
 OUT = "tools/voice_samples3"; os.makedirs(OUT, exist_ok=True)
 TEXT = ("Every morning, Milo sleeps on Sara's bed. But today, Milo is not there, and the window is open! "
@@ -40,7 +40,9 @@ def design():
     import torch
     from qwen_tts import Qwen3TTSModel
     m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", device_map="cpu", dtype=torch.bfloat16)
+    only = os.environ.get("VOICE")
     for name, desc in VOICES.items():
+        if only and name != only: continue
         if time.time() - T0 > LIMIT_S:
             print("time limit reached, stop designing", flush=True); break
         try:
@@ -77,8 +79,9 @@ def score():
     import torch, librosa, jiwer, re
     from faster_whisper import WhisperModel
     rows = [json.loads(l) for l in open(f"{OUT}/made.jsonl")] if os.path.exists(f"{OUT}/made.jsonl") else []
-    # Kokoro baseline (current voice) for comparison
+    # Kokoro baseline (current voice) for comparison, made once
     try:
+        if os.environ.get("VOICE", "f_warm_mom") != "f_warm_mom": raise RuntimeError("baseline made by another job")
         from kokoro_onnx import Kokoro
         base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
         for f in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
@@ -89,7 +92,7 @@ def score():
         rows.append({"voice": "kokoro_af_sarah", "secs_to_make": 0, "audio_s": round(len(wav) / sr, 1)})
     except Exception:
         traceback.print_exc()
-    utmos = torch.hub.load("tarepan/SpeechMOS:v1.2.0", "utmos22_strong", trust_repo=True)
+    utmos = torch.hub.load("tarepan/SpeechMOS:v1.2.0", "utmos22_strong", trust_repo=True, skip_validation=True)
     wm = WhisperModel("small.en", device="cpu", compute_type="int8")
     norm = lambda s: re.sub(r"[^a-z' ]", " ", s.lower()).split()
     for r in rows:
@@ -101,11 +104,11 @@ def score():
         except Exception:
             traceback.print_exc()
     rows.sort(key=lambda r: -r.get("utmos", 0))
-    with open(f"{OUT}/scores.csv", "w", newline="") as f:
+    with open(f"{OUT}/scores_{os.environ.get('VOICE', 'all')}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["voice", "utmos", "wer", "audio_s", "secs_to_make"]); w.writeheader()
         for r in rows: w.writerow({k: r.get(k, "") for k in w.fieldnames})
     with open(f"{OUT}/voices.json", "w") as f: json.dump(VOICES, f, indent=1)
-    print(open(f"{OUT}/scores.csv").read())
+    for f in glob.glob(f"{OUT}/*.wav"): os.remove(f)
 
 
 if __name__ == "__main__":

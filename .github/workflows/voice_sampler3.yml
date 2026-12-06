@@ -1,39 +1,37 @@
 name: voice sampler 3 (manual, one-off)
 on: workflow_dispatch
 permissions:
-  contents: write
+  contents: read
 jobs:
-  sample:
+  design:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        voice: [f_warm_mom, f_bright_teacher, f_grandma, f_calm_narrator, f_playful, f_classic, m_warm_dad, m_grandpa, m_young_teacher, m_deep_narrator]
+    env: {VOICE: "${{ matrix.voice }}", LIMIT_MIN: "100"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
       - name: install
         run: |
-          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg espeak-ng >/dev/null
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg espeak-ng sox >/dev/null
+          curl -s https://rclone.org/install.sh | sudo bash >/dev/null
           pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip -q install qwen-tts soundfile librosa faster-whisper jiwer kokoro-onnx==0.6.1
-      - name: design 10 voices (Qwen3-TTS VoiceDesign)
-        continue-on-error: true
-        env: {LIMIT_MIN: "110"}
+      - name: design this voice (Qwen3-TTS VoiceDesign)
         run: python -u tools/voice_sampler3.py --design
-      - name: expressive re-read (Chatterbox, own venv)
-        continue-on-error: true
-        env: {LIMIT_MIN: "60"}
-        run: |
-          python -m venv /tmp/cb && /tmp/cb/bin/pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          /tmp/cb/bin/pip -q install chatterbox-tts soundfile numpy
-          /tmp/cb/bin/python -u tools/voice_sampler3.py --chatterbox
       - name: score
         if: always()
         continue-on-error: true
         run: python -u tools/voice_sampler3.py --score
-      - name: commit results
+      - name: results to Drive
         if: always()
+        env: {RCLONE_CONF: "${{ secrets.RCLONE_CONF }}"}
         run: |
-          git config user.name "graded-stories-bot"; git config user.email "bot@users.noreply.github.com"
-          git add tools/voice_samples3/*.mp3 tools/voice_samples3/scores.csv tools/voice_samples3/voices.json tools/voice_samples3/made.jsonl || true
-          git commit -m "voice sampler 3 results" || true
-          git push || true
+          mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf && chmod 600 ~/.config/rclone/rclone.conf
+          rclone copy tools/voice_samples3 "gdrive:Graded Stories/pipeline/voice_design_samples" --exclude "*.wav"
+          rm -f ~/.config/rclone/rclone.conf

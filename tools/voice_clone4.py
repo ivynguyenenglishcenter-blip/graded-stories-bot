@@ -34,12 +34,38 @@ def scan():
             langs.append([int(st), inf.language, round(inf.language_probability, 2)])
         segs, _ = wm.transcribe(y, language="en", vad_filter=True, word_timestamps=False)
         segs = [s for s in segs]
+        # 2026-12-06: one recording can hold several teachers (narrator + character voices). Ivy: the file is named
+        # after the NARRATOR = the main voice. Cluster speakers (SpeechBrain ECAPA, Apache-2.0); narrator = most speech.
+        spk = [0] * len(segs); narr_share = 1.0
+        try:
+            import torch
+            from speechbrain.inference.speaker import EncoderClassifier
+            from sklearn.cluster import AgglomerativeClustering
+            enc = EncoderClassifier.from_hparams("speechbrain/spkrec-ecapa-voxceleb", savedir="/tmp/ecapa")
+            idx = [i for i, sg in enumerate(segs) if sg.end - sg.start >= 1.0]
+            if len(idx) >= 3:
+                embs = []
+                for i in idx:
+                    a = y[int(segs[i].start * sr):int(segs[i].end * sr)]
+                    e = enc.encode_batch(torch.tensor(a).unsqueeze(0)).squeeze().numpy()
+                    embs.append(e / np.linalg.norm(e))
+                lab = AgglomerativeClustering(n_clusters=None, distance_threshold=0.75, metric="cosine",
+                                              linkage="average").fit_predict(np.array(embs))
+                dur = {}
+                for i, l in zip(idx, lab): dur[l] = dur.get(l, 0) + segs[i].end - segs[i].start
+                narr = max(dur, key=dur.get); narr_share = dur[narr] / sum(dur.values())
+                spk = [-1] * len(segs)
+                for i, l in zip(idx, lab): spk[i] = 0 if l == narr else 1
+        except Exception:
+            traceback.print_exc()
         # best window: consecutive English segments, 9-16 s, highest mean log-prob, no long gaps
         best, cand = None, []
         for i in range(len(segs)):
+            if spk[i] != 0: continue
             j, txt, lp = i, [], []
             while j < len(segs) and segs[j].end - segs[i].start <= 16:
                 if j > i and segs[j].start - segs[j - 1].end > 1.2: break
+                if spk[j] != 0: break                      # narrator only
                 txt.append(segs[j].text.strip()); lp.append(segs[j].avg_logprob); j += 1
                 L = segs[j - 1].end - segs[i].start
                 if L >= 9 and max(s.no_speech_prob for s in segs[i:j]) < 0.3:
@@ -66,7 +92,7 @@ def scan():
         fr = y[: len(y) // 800 * 800].reshape(-1, 800); fr = np.sqrt((fr ** 2).mean(1))
         snr = 20 * np.log10(np.percentile(fr, 90) / max(np.percentile(fr, 5), 1e-6))
         speech = sum(s.end - s.start for s in segs)
-        info_all[name] = {"minutes": round(dur / 60, 1), "speech_min": round(speech / 60, 1), "snr_db": round(float(snr), 1),
+        info_all[name] = {"minutes": round(dur / 60, 1), "speech_min": round(speech / 60, 1), "snr_db": round(float(snr), 1), "narrator_share": round(narr_share, 2),
                           "languages_by_window": langs, "ref": best,
                           "transcript_head": " ".join(s.text.strip() for s in segs[:25])[:900]}
         print(name, "scanned:", round(dur / 60, 1), "min", flush=True)
@@ -111,7 +137,7 @@ def cbx():
 def score():
     import torch, librosa, jiwer, re
     from faster_whisper import WhisperModel
-    utmos = torch.hub.load("tarepan/SpeechMOS:v1.2.0", "utmos22_strong", trust_repo=True)
+    utmos = torch.hub.load("tarepan/SpeechMOS:v1.2.0", "utmos22_strong", trust_repo=True, skip_validation=True)
     wm = WhisperModel("small", device="cpu", compute_type="int8")
     norm = lambda s: re.sub(r"[^a-z' ]", " ", s.lower()).split()
     rows = []

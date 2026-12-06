@@ -23,7 +23,7 @@ jobs:
           sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg sox >/dev/null
           curl -s https://rclone.org/install.sh | sudo bash >/dev/null
           pip -q install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          pip -q install qwen-tts soundfile librosa faster-whisper jiwer demucs
+          pip -q install qwen-tts soundfile librosa faster-whisper jiwer demucs speechbrain scikit-learn
       - name: get this teacher's recording from Drive (never committed)
         env: {RCLONE_CONF: "${{ secrets.RCLONE_CONF }}"}
         run: |
