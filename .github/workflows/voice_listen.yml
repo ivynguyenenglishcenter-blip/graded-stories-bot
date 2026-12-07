@@ -1,0 +1,27 @@
+name: voice listen pack (manual)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: install
+        run: |
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg espeak-ng >/dev/null
+          curl -s https://rclone.org/install.sh | sudo bash >/dev/null
+          pip -q install kokoro-onnx==0.6.1 soundfile
+      - run: python -u tools/kokoro_samples.py
+      - name: voice samples from Drive (private artifact, kept 1 day, never committed)
+        env: {RCLONE_CONF: "${{ secrets.RCLONE_CONF }}"}
+        run: |
+          mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf && chmod 600 ~/.config/rclone/rclone.conf
+          rclone copy "gdrive:Graded Stories/pipeline/voice_clone_samples" listen/clone --include "*.mp3" --include "*.csv"
+          rclone copy "gdrive:Graded Stories/pipeline/voice_design_samples" listen/design --include "*.mp3" --include "*.csv" --include "*.json"
+          rm -f ~/.config/rclone/rclone.conf; du -sh listen; ls listen/*
+      - uses: actions/upload-artifact@v4
+        with: {name: listen, path: listen, retention-days: 1}
