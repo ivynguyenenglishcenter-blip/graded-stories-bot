@@ -20,8 +20,5 @@ jobs:
         env: {RCLONE_CONF: "${{ secrets.RCLONE_CONF }}"}
         run: |
           mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf && chmod 600 ~/.config/rclone/rclone.conf
-          rclone copy "gdrive:Graded Stories/pipeline/voice_clone_samples" listen/clone --include "*.mp3" --include "*.csv"
-          rclone copy "gdrive:Graded Stories/pipeline/voice_design_samples" listen/design --include "*.mp3" --include "*.csv" --include "*.json"
-          rm -f ~/.config/rclone/rclone.conf; du -sh listen; ls listen/*
-      - uses: actions/upload-artifact@v4
-        with: {name: listen, path: listen, retention-days: 1}
+          rclone copy listen/kokoro "gdrive:Graded Stories/pipeline/voice_kokoro_samples"
+          rm -f ~/.config/rclone/rclone.conf; ls listen/kokoro
