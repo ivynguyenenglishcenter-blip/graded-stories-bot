@@ -1,7 +1,7 @@
 name: graded-stories
 on:
   schedule:
-    - cron: "41 */12 * * *"   # backup only; the Apps Script kick starts runs when there is work
+    - cron: "7,37 * * * *"    # 2026-12-09: repo is public (free minutes); every 30 min, the gate skips in ~1 min when there is no work
   workflow_dispatch: {}
 concurrency:
   group: pipeline
