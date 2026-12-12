@@ -9,7 +9,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 350
     steps:
       - name: mount Drive (key only from the encrypted secret)
         env:
@@ -25,9 +25,16 @@ jobs:
         id: gate
         env:
           GS_DRIVE: /home/runner/gd/Graded Stories
+        # 2026-12-12 (Ivy: too much waiting): GitHub fires the schedule only every few hours, so one run now WATCHES:
+        # it checks every 10 min for up to 4.5 h and starts the follow-up step the moment a Kaggle job is done
         run: |
-          out=$(python "$GS_DRIVE/pipeline/quick_check.py"); echo "$out" | grep "^status" || true
-          r=$(echo "$out" | tail -1); echo "decision: $r"; echo "go=$r" >> "$GITHUB_OUTPUT"
+          for i in $(seq 1 27); do
+            out=$(python "$GS_DRIVE/pipeline/quick_check.py"); r=$(echo "$out" | tail -1)
+            [ "$r" = "full" ] && break
+            echo "$(date -u +%H:%M) $r"; sleep 600
+          done
+          echo "$out" | grep "^status" || true
+          echo "decision: $r"; echo "go=$r" >> "$GITHUB_OUTPUT"
       - name: tools
         if: steps.gate.outputs.go == 'full'
         run: |
