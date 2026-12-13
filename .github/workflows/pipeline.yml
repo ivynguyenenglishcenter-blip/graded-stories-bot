@@ -61,7 +61,7 @@ jobs:
         run: |
           sleep 20; fusermount -u ~/gd || fusermount -uz ~/gd || true
           rm -f ~/.config/rclone/rclone.conf ~/.kaggle/kaggle.json
-      - name: start the next watch run (2026-12-12, Ivy: no idle gaps; GitHub schedules fire only every few hours)
+      - name: "start the next watch run (2026-12-12 Ivy, no idle gaps)"
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
