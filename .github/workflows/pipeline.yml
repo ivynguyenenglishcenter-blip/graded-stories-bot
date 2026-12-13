@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: "7,37 * * * *"    # 2026-12-09: repo is public (free minutes); every 30 min, the gate skips in ~1 min when there is no work
   workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: write
 concurrency:
   group: pipeline
   cancel-in-progress: false
@@ -58,3 +61,8 @@ jobs:
         run: |
           sleep 20; fusermount -u ~/gd || fusermount -uz ~/gd || true
           rm -f ~/.config/rclone/rclone.conf ~/.kaggle/kaggle.json
+      - name: start the next watch run (2026-12-12, Ivy: no idle gaps; GitHub schedules fire only every few hours)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pipeline.yml --ref main -R "$GITHUB_REPOSITORY" || true
